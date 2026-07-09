@@ -1,5 +1,4 @@
 import io
-import math
 import csv
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,7 +97,9 @@ def _parse_recordings(csv_text: str) -> List[Recording]:
     return recordings
 
 
-def _build_dynamic_axis_figure(df: pd.DataFrame, selected_sensors: List[str], units: Dict[str, str], x_col: str) -> go.Figure:
+def _build_dynamic_axis_figure(
+    df: pd.DataFrame, selected_sensors: List[str], units: Dict[str, str], x_col: str, height: int = 760
+) -> go.Figure:
     fig = go.Figure()
     for idx, sensor in enumerate(selected_sensors, start=1):
         axis_name = "y" if idx == 1 else f"y{idx}"
@@ -138,6 +139,7 @@ def _build_dynamic_axis_figure(df: pd.DataFrame, selected_sensors: List[str], un
         xaxis={"title": x_col},
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "xanchor": "left", "x": 0},
         margin={"l": 60, "r": 90, "t": 40, "b": 50},
+        height=height,
     )
     return fig
 
@@ -151,7 +153,7 @@ def _find_sensor_by_keywords(columns: List[str], keywords: List[str]) -> Optiona
     return None
 
 
-def _show_presets(df: pd.DataFrame, units: Dict[str, str]) -> None:
+def _show_presets(df: pd.DataFrame, units: Dict[str, str], chart_height: int = 760) -> None:
     st.subheader("Preset grafici")
     presets = {}
 
@@ -191,11 +193,11 @@ def _show_presets(df: pd.DataFrame, units: Dict[str, str]) -> None:
         return
 
     available = [s for s in sensors if s in df.columns]
-    fig = _build_dynamic_axis_figure(df, available, units, "Tempo globale (s)")
+    fig = _build_dynamic_axis_figure(df, available, units, "Tempo globale (s)", height=chart_height)
     st.plotly_chart(fig, use_container_width=True)
 
 
-def _show_power_section(df: pd.DataFrame) -> None:
+def _show_power_section(df: pd.DataFrame, chart_height: int = 760) -> None:
     st.subheader("Grafico CV / Nm da MAF")
     rpm_col = _find_sensor_by_keywords(df.columns.tolist(), ["rpm motore"])
     maf_col = _find_sensor_by_keywords(df.columns.tolist(), ["massa d'aria"])
@@ -249,6 +251,7 @@ def _show_power_section(df: pd.DataFrame) -> None:
         yaxis2={"title": "Nm", "overlaying": "y", "side": "right"},
         margin={"l": 60, "r": 60, "t": 40, "b": 50},
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "xanchor": "left", "x": 0},
+        height=chart_height,
     )
     st.plotly_chart(fig, use_container_width=True)
 
@@ -304,18 +307,51 @@ def main() -> None:
     df = recording.dataframe
     units = recording.units
 
+    st.subheader("Selettore pull")
+    rpm_col = _find_sensor_by_keywords(df.columns.tolist(), ["rpm motore"])
+    min_time = float(df["Tempo globale (s)"].min())
+    max_time = float(df["Tempo globale (s)"].max())
+    default_time_range = (min_time, max_time)
+    step = round(max((max_time - min_time) / 1000.0, 0.01), 3)
+
+    if rpm_col and rpm_col in df.columns:
+        mini_fig = go.Figure()
+        mini_fig.add_trace(go.Scatter(x=df["Tempo globale (s)"], y=df[rpm_col], mode="lines", name="RPM"))
+        mini_fig.update_layout(
+            height=220,
+            margin={"l": 40, "r": 20, "t": 20, "b": 30},
+            xaxis={"title": "Tempo globale (s)"},
+            yaxis={"title": "RPM"},
+            showlegend=False,
+        )
+        st.plotly_chart(mini_fig, use_container_width=True)
+
+    time_range = st.slider(
+        "Intervallo pull (inizio/fine)",
+        min_value=min_time,
+        max_value=max_time,
+        value=default_time_range,
+        step=step,
+        format="%.2f s",
+    )
+    filtered_df = df[(df["Tempo globale (s)"] >= time_range[0]) & (df["Tempo globale (s)"] <= time_range[1])].copy()
+    if filtered_df.empty:
+        st.warning("Nessun dato nell'intervallo selezionato.")
+        return
+    st.caption(f"Dati nel pull selezionato: {time_range[0]:.2f}s → {time_range[1]:.2f}s ({len(filtered_df)} campioni)")
+
     st.subheader("Grafico generico")
-    sensors = [c for c in df.columns if c != "Tempo globale (s)"]
+    sensors = [c for c in filtered_df.columns if c != "Tempo globale (s)"]
     default = sensors[:2] if len(sensors) > 1 else sensors
     selected_sensors = st.multiselect("Seleziona sensori", sensors, default=default)
     if selected_sensors:
-        fig = _build_dynamic_axis_figure(df, selected_sensors, units, "Tempo globale (s)")
+        fig = _build_dynamic_axis_figure(filtered_df, selected_sensors, units, "Tempo globale (s)", height=820)
         st.plotly_chart(fig, use_container_width=True)
     else:
         st.info("Seleziona almeno un sensore.")
 
-    _show_presets(df, units)
-    _show_power_section(df)
+    _show_presets(filtered_df, units, chart_height=820)
+    _show_power_section(filtered_df, chart_height=780)
 
 
 if __name__ == "__main__":

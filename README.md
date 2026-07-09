@@ -5,6 +5,7 @@ Tool interattivo per visualizzare log CSV VCDS (es. `PULL1.CSV`, `PULL2.CSV`) co
 - timestamp globale basato sul **primo TEMPO** di ogni riga
 - rilevamento automatico di **più registrazioni** nello stesso file
 - grafico generico con selezione libera sensori e **scala Y dinamica multi-asse**
+- mini grafico RPM + **slider inizio/fine pull** per filtrare la porzione di registrazione
 - preset: pressione turbo desiderata/reale, temperature, knock (se presenti), prestazioni base
 - calcolo **CV/Nm da MAF**:
   - `CV = Massa d'aria / 0.8`
